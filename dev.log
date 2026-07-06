@@ -1,0 +1,16 @@
+
+> todo-app@0.1.0 dev
+> next dev
+
+▲ Next.js 16.2.9 (Turbopack)
+- Local:         http://localhost:3000
+- Network:       http://10.255.255.254:3000
+✓ Ready in 239ms
+
+ GET / 200 in 2.2s (next.js: 2.0s, application-code: 178ms)
+ GET / 200 in 24ms (next.js: 2ms, application-code: 21ms)
+ GET / 200 in 38ms (next.js: 6ms, application-code: 32ms)
+ GET / 200 in 34ms (next.js: 4ms, application-code: 30ms)
+ GET / 200 in 28ms (next.js: 3ms, application-code: 25ms)
+ GET / 200 in 743ms (next.js: 240ms, application-code: 503ms)
+ GET / 200 in 102ms (next.js: 23ms, application-code: 79ms)
