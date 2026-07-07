@@ -1,10 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import {
   Select,
   SelectContent,
@@ -13,7 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Plus, Calendar, Tag } from "lucide-react";
-import type { Priority, Todo } from "./TodoApp";
+import type { Priority } from "./TodoApp";
 
 interface TodoInputProps {
   onAdd: (text: string, priority: Priority, dueDate: string | null, category: string) => void;
@@ -34,6 +33,13 @@ export function TodoInput({ onAdd }: TodoInputProps) {
   const [category, setCategory] = useState("Personal");
   const [expanded, setExpanded] = useState(false);
 
+  // Compute minimum datetime (now, rounded to nearest minute) once on mount
+  const minDateTime = useMemo(() => {
+    const now = new Date();
+    now.setSeconds(0, 0);
+    return now.toISOString().slice(0, 16);
+  }, []);
+
   const handleSubmit = () => {
     const trimmed = text.trim();
     if (!trimmed) {
@@ -42,7 +48,9 @@ export function TodoInput({ onAdd }: TodoInputProps) {
       });
       return;
     }
-    onAdd(trimmed, priority, dueDate || null, category);
+    // Convert datetime-local value to ISO 8601 string
+    const isoDate = dueDate ? new Date(dueDate).toISOString() : null;
+    onAdd(trimmed, priority, isoDate, category);
     toast.success("Task added successfully", {
       description: `${trimmed.substring(0, 50)}${trimmed.length > 50 ? "..." : ""}`,
     });
@@ -111,15 +119,15 @@ export function TodoInput({ onAdd }: TodoInputProps) {
             </div>
           </div>
 
-          {/* Due date */}
+          {/* Due date/time */}
           <div className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-muted-foreground" />
             <input
-              id="todo-due-date"
-              type="date"
+              id="todo-due-datetime"
+              type="datetime-local"
               value={dueDate}
               onChange={(e) => setDueDate(e.target.value)}
-              min={new Date().toISOString().split("T")[0]}
+              min={minDateTime}
               className="text-xs px-3 py-1.5 rounded-lg border border-border/60 bg-white/60 dark:bg-white/5 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
             />
           </div>

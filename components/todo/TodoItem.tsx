@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
+import { useCountdown } from "@/lib/use-countdown";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -71,27 +71,67 @@ function formatDueDate(dateStr: string | null) {
   return { label: format(date, "MMM d"), overdue: false, soon: false };
 }
 
+function formatCountdown(days: number, hours: number, minutes: number, seconds: number): string {
+  const parts: string[] = [];
+  if (days > 0) parts.push(`${days}d`);
+  if (hours > 0) parts.push(`${hours}h`);
+  if (minutes > 0) parts.push(`${minutes}m`);
+  if (seconds >= 0 && (parts.length > 0 || minutes === 0)) parts.push(`${seconds}s`);
+  return parts.join(" ");
+}
+
+function getCountdownColorClass(totalSeconds: number, completed: boolean): string {
+  if (completed) return "text-muted-foreground";
+  if (totalSeconds <= 10 * 60) return "text-red-600 dark:text-red-400"; // ≤ 10 minutes
+  if (totalSeconds <= 60 * 60) return "text-amber-600 dark:text-amber-400"; // ≤ 1 hour
+  return "text-emerald-600 dark:text-emerald-400"; // > 1 hour
+}
+
 export function TodoItem({ todo, onToggle, onDelete, onEdit }: TodoItemProps) {
   const [editOpen, setEditOpen] = useState(false);
   const [editText, setEditText] = useState(todo.text);
   const [editPriority, setEditPriority] = useState<Priority>(todo.priority);
   const [editDueDate, setEditDueDate] = useState(todo.dueDate ?? "");
   const [editCategory, setEditCategory] = useState(todo.category);
+  const hasAutoCompletedRef = useRef(false);
 
   const cfg = PRIORITY_CONFIG[todo.priority];
   const dueDateInfo = formatDueDate(todo.dueDate);
+
+  // Countdown hook with auto-completion
+  const handleExpire = useCallback(() => {
+    if (!todo.completed && !hasAutoCompletedRef.current) {
+      hasAutoCompletedRef.current = true;
+      onToggle(todo.id);
+      toast.success("⏰ Time's up!", {
+        description: `"${todo.text}" has been marked as done.`,
+      });
+    }
+  }, [todo.id, todo.text, todo.completed, onToggle]);
+
+  const countdown = useCountdown(todo.dueDate, handleExpire);
+
+  // Reset the auto-complete flag if task is uncompleted
+  useEffect(() => {
+    if (!todo.completed) {
+      hasAutoCompletedRef.current = false;
+    }
+  }, [todo.completed]);
 
   const handleSaveEdit = () => {
     if (!editText.trim()) {
       toast.error("Cannot save empty task");
       return;
     }
+    // Convert datetime-local value to ISO 8601 string
+    const isoDate = editDueDate ? new Date(editDueDate).toISOString() : null;
     onEdit(todo.id, {
       text: editText.trim(),
       priority: editPriority,
-      dueDate: editDueDate || null,
+      dueDate: isoDate,
       category: editCategory,
     });
+    hasAutoCompletedRef.current = false;
     toast.success("Task updated", {
       description: `"${editText.substring(0, 40)}${editText.length > 40 ? "..." : ""}" saved`,
     });
@@ -101,7 +141,16 @@ export function TodoItem({ todo, onToggle, onDelete, onEdit }: TodoItemProps) {
   const handleOpenEdit = () => {
     setEditText(todo.text);
     setEditPriority(todo.priority);
-    setEditDueDate(todo.dueDate ?? "");
+    // Convert ISO datetime to datetime-local format (YYYY-MM-DDTHH:mm)
+    if (todo.dueDate) {
+      const dt = new Date(todo.dueDate);
+      const localIso = new Date(dt.getTime() - dt.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 16);
+      setEditDueDate(localIso);
+    } else {
+      setEditDueDate("");
+    }
     setEditCategory(todo.category);
     setEditOpen(true);
   };
@@ -163,21 +212,38 @@ export function TodoItem({ todo, onToggle, onDelete, onEdit }: TodoItemProps) {
                 {todo.category}
               </span>
 
-              {/* Due date */}
+              {/* Due date / Countdown */}
               {dueDateInfo && (
-                <span
-                  className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-md ${
-                    dueDateInfo.overdue && !todo.completed
-                      ? "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400"
-                      : dueDateInfo.soon && !todo.completed
-                      ? "bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400"
-                      : "bg-muted/60 text-muted-foreground"
-                  }`}
-                >
-                  <Calendar className="w-2.5 h-2.5" />
-                  {dueDateInfo.overdue && !todo.completed ? "Overdue · " : ""}
-                  {dueDateInfo.label}
-                </span>
+                <>
+                  {/* Show countdown only if task is not completed and there's a deadline */}
+                  {!todo.completed && todo.dueDate && !countdown.isExpired && (
+                    <span
+                      id={`countdown-${todo.id}`}
+                      className={`inline-flex items-center gap-1 text-xs font-mono font-semibold px-2 py-0.5 rounded-md ${getCountdownColorClass(
+                        countdown.totalSeconds,
+                        false
+                      )}`}
+                    >
+                      ⏱️ {formatCountdown(countdown.days, countdown.hours, countdown.minutes, countdown.seconds)}
+                    </span>
+                  )}
+                  {/* Show static date label when completed or after expiry */}
+                  {(todo.completed || countdown.isExpired) && (
+                    <span
+                      className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-md ${
+                        dueDateInfo.overdue && !todo.completed
+                          ? "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400"
+                          : dueDateInfo.soon && !todo.completed
+                          ? "bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400"
+                          : "bg-muted/60 text-muted-foreground"
+                      }`}
+                    >
+                      <Calendar className="w-2.5 h-2.5" />
+                      {dueDateInfo.overdue && !todo.completed ? "Overdue · " : ""}
+                      {dueDateInfo.label}
+                    </span>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -258,14 +324,14 @@ export function TodoItem({ todo, onToggle, onDelete, onEdit }: TodoItemProps) {
               </div>
             </div>
 
-            {/* Due date */}
+            {/* Due date/time */}
             <div>
               <label className="text-sm font-medium text-muted-foreground mb-1.5 block">
-                Due Date
+                Due Date & Time
               </label>
               <input
-                id="edit-due-date"
-                type="date"
+                id="edit-due-datetime"
+                type="datetime-local"
                 value={editDueDate}
                 onChange={(e) => setEditDueDate(e.target.value)}
                 className="w-full text-sm px-3 py-2 rounded-xl border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
